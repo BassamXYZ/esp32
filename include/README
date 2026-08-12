@@ -1,0 +1,3 @@
+This project is configured to work with an MPU-6500 (WHO_AM_I = 0x70) 
+using the MPU6050_light library, which is fully compatible with the 
+MPU-6050 and MPU-6500. The library automatically handles the calibration.
