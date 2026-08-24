@@ -1,59 +1,39 @@
-#pragma once
+#ifndef IMU_DRIVER_H
+#define IMU_DRIVER_H
 
-#include <Arduino.h>
 #include <Wire.h>
-#include <MPU9250.h>
-#include "config.h"
+#include <MPU6050_light.h>
 
-constexpr float PI_F = 3.14159265358979323846f;
-constexpr float DEG2RAD_F = PI_F / 180.0f;
+extern MPU6050 mpu;
 
-struct ImuData {
-    float ax, ay, az;
-    float gx, gy, gz;
-    float mx, my, mz;
-    float temp;
-    bool  mag_valid;
-};
+bool init_imu();
+void update_imu();
+void euler_to_quat(float roll, float pitch, float yaw, float *q);
 
-class ImuDriver {
-public:
-    ImuDriver() : _ready(false), _hasMag(false) {}
+// Inline implementations
+inline bool init_imu() {
+  Wire.begin(IMU_SDA, IMU_SCL);
+  byte status = mpu.begin();
+  if (status != 0) return false;
+  mpu.calcOffsets(true, true);
+  return true;
+}
 
-    bool begin() {
-        Wire.begin(IMU_SDA, IMU_SCL);
-        if (!_mpu.setup(IMU_ADDR)) return false;
-        _hasMag = false;
-        _ready = true;
-        return true;
-    }
+inline void update_imu() {
+  mpu.update();
+}
 
-    void calibrate() {
-        if (!_ready) return;
-        Serial.println("[IMU] Calibrating gyro+accel — keep robot still…");
-        _mpu.calibrateAccelGyro();
-        Serial.println("[IMU] Calibration done ✓");
-    }
+inline void euler_to_quat(float roll, float pitch, float yaw, float *q) {
+  float cy = cos(yaw * 0.5);
+  float sy = sin(yaw * 0.5);
+  float cp = cos(pitch * 0.5);
+  float sp = sin(pitch * 0.5);
+  float cr = cos(roll * 0.5);
+  float sr = sin(roll * 0.5);
+  q[0] = cr * cp * cy + sr * sp * sy; // w
+  q[1] = sr * cp * cy - cr * sp * sy; // x
+  q[2] = cr * sp * cy + sr * cp * sy; // y
+  q[3] = cr * cp * sy - sr * sp * cy; // z
+}
 
-    bool read(ImuData& out) {
-        if (!_ready || !_mpu.update()) return false;
-        out.ax = _mpu.getAccX() * 9.80665f;
-        out.ay = _mpu.getAccY() * 9.80665f;
-        out.az = _mpu.getAccZ() * 9.80665f;
-        out.gx = _mpu.getGyroX() * DEG2RAD_F;
-        out.gy = _mpu.getGyroY() * DEG2RAD_F;
-        out.gz = _mpu.getGyroZ() * DEG2RAD_F;
-        out.mag_valid = false;
-        out.mx = out.my = out.mz = 0.0f;
-        out.temp = _mpu.getTemperature();
-        return true;
-    }
-
-    bool isReady() const { return _ready; }
-    bool hasMag()  const { return _hasMag; }
-
-private:
-    MPU9250 _mpu;
-    bool _ready;
-    bool _hasMag;
-};
+#endif

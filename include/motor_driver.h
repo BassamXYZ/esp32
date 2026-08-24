@@ -1,66 +1,42 @@
-#pragma once
-// =============================================================
-//  motor_driver.h  —  H-bridge driver, open-loop velocity map
-//
-//  Without encoders we cannot close the velocity loop.
-//  Strategy:
-//    duty = (target_rad_s / MAX_VEL_RAD_S) * 255
-//  with a deadband to overcome static friction.
-// =============================================================
+#ifndef MOTOR_DRIVER_H
+#define MOTOR_DRIVER_H
+
 #include <Arduino.h>
 #include "config.h"
 
-class MotorDriver {
-public:
-    MotorDriver(uint8_t in1, uint8_t in2, uint8_t en,
-                uint8_t pwmChannel, bool invert = false)
-        : _in1(in1), _in2(in2), _en(en),
-          _ch(pwmChannel), _invert(invert) {}
+extern float target_linear_x;
+extern float target_angular_z;
+extern unsigned long last_cmd_time;
 
-    void begin() {
-        pinMode(_in1, OUTPUT);
-        pinMode(_in2, OUTPUT);
-        ledcSetup(_ch, PWM_FREQ, PWM_RESOLUTION);
-        ledcAttachPin(_en, _ch);
-        stop();
-    }
+void set_motor(int in1, int in2, int en, float speed);
+void stop_motors();
+void apply_cmd_vel();
 
-    // Set velocity in rad/s — maps linearly to PWM duty cycle
-    void setVelocity(float radPerSec) {
-        if (_invert) radPerSec = -radPerSec;
+// Inline implementations (or place in a .cpp)
+inline void set_motor(int in1, int in2, int en, float speed) {
+  bool forward = (speed >= 0);
+  int pwm_val = constrain(abs(speed) * PWM_MAX, 0, PWM_MAX);
+  digitalWrite(in1, forward ? HIGH : LOW);
+  digitalWrite(in2, forward ? LOW : HIGH);
+  analogWrite(en, pwm_val);
+}
 
-        if (fabsf(radPerSec) < 0.01f) {
-            stop();
-            return;
-        }
+inline void stop_motors() {
+  set_motor(MOTOR_L_IN1, MOTOR_L_IN2, MOTOR_L_EN, 0);
+  set_motor(MOTOR_R_IN1, MOTOR_R_IN2, MOTOR_R_EN, 0);
+}
 
-        // Linear map: rad/s → duty (0-255)
-        float ratio = radPerSec / MAX_VEL_RAD_S;
-        ratio = constrain(ratio, -1.0f, 1.0f);
-        int16_t duty = (int16_t)(fabsf(ratio) * 255.0f);
+inline void apply_cmd_vel() {
+  if (millis() - last_cmd_time > 1000) {
+    target_linear_x = 0.0f;
+    target_angular_z = 0.0f;
+  }
+  float left_speed = target_linear_x - target_angular_z * WHEEL_SEPARATION_M / 2.0f;
+  float right_speed = target_linear_x + target_angular_z * WHEEL_SEPARATION_M / 2.0f;
+  left_speed = constrain(left_speed / MAX_VEL_M, -1.0f, 1.0f);
+  right_speed = constrain(right_speed / MAX_VEL_M, -1.0f, 1.0f);
+  set_motor(MOTOR_L_IN1, MOTOR_L_IN2, MOTOR_L_EN, left_speed);
+  set_motor(MOTOR_R_IN1, MOTOR_R_IN2, MOTOR_R_EN, right_speed);
+}
 
-        // Apply deadband so motor actually moves at low speeds
-        if (duty > 0 && duty < MIN_DUTY_DEADBAND) {
-            duty = MIN_DUTY_DEADBAND;
-        }
-
-        if (radPerSec > 0) {
-            digitalWrite(_in1, HIGH);
-            digitalWrite(_in2, LOW);
-        } else {
-            digitalWrite(_in1, LOW);
-            digitalWrite(_in2, HIGH);
-        }
-        ledcWrite(_ch, (uint8_t)duty);
-    }
-
-    void stop() {
-        digitalWrite(_in1, LOW);
-        digitalWrite(_in2, LOW);
-        ledcWrite(_ch, 0);
-    }
-
-private:
-    uint8_t _in1, _in2, _en, _ch;
-    bool    _invert;
-};
+#endif
