@@ -6,10 +6,12 @@
 #include <rclc/executor.h>
 #include <sensor_msgs/msg/imu.h>
 #include <geometry_msgs/msg/twist.h>
+#include <std_srvs/srv/set_bool.h>
 
 #include "config.h"
 #include "motor_driver.h"
 #include "imu_driver.h"
+#include "arm_controller.h"
 
 // Define global variables declared in headers
 float target_linear_x = 0.0f;
@@ -27,6 +29,9 @@ rcl_node_t node;
 rcl_timer_t imu_timer;
 sensor_msgs__msg__Imu imu_msg;
 geometry_msgs__msg__Twist cmd_vel_msg;
+rcl_service_t grip_service;
+std_srvs__srv__SetBool_Request req;
+std_srvs__srv__SetBool_Response resp;
 
 // ------------------------------------------------------------------
 void cmd_vel_callback(const void *msgin) {
@@ -64,6 +69,18 @@ void imu_timer_callback(rcl_timer_t *timer, int64_t last_call_time) {
   imu_msg.linear_acceleration_covariance[0] = -1.0;
 
   rcl_publish(&imu_publisher, &imu_msg, NULL);
+}
+
+// ------------------------------------------------------------------
+void grip_service_callback(const void *req_in, void *resp_in) {
+    const std_srvs__srv__SetBool_Request *req = (const std_srvs__srv__SetBool_Request *)req_in;
+    std_srvs__srv__SetBool_Response *resp = (std_srvs__srv__SetBool_Response *)resp_in;
+    bool grip = req->data;
+    arm_trigger_grip(grip);
+    resp->success = true;
+    resp->message.data = (char*)"Command accepted";
+    resp->message.size = strlen(resp->message.data);
+    resp->message.capacity = resp->message.size + 1;
 }
 
 // ------------------------------------------------------------------
@@ -112,7 +129,7 @@ void setup() {
     ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Twist),
     "cmd_vel");
 
-  rclc_executor_init(&executor, &support.context, 2, &allocator);
+  rclc_executor_init(&executor, &support.context, 3, &allocator);
   rclc_executor_add_subscription(
     &executor, &cmd_vel_sub, &cmd_vel_msg, &cmd_vel_callback, ON_NEW_DATA);
 
@@ -127,10 +144,23 @@ void setup() {
   imu_msg.header.frame_id.size = strlen("imu_link");
   imu_msg.header.frame_id.capacity = 20;
 
+  arm_init();
+  rclc_service_init_default(
+      &grip_service,
+      &node,
+      ROSIDL_GET_SRV_TYPE_SUPPORT(std_srvs, srv, SetBool),
+      "/spirob/grip");
+  rclc_executor_add_service(
+      &executor,
+      &grip_service,
+      &req,
+      &resp,
+      grip_service_callback);
   Serial.println("micro-ROS node ready.");
 }
 
 void loop() {
   apply_cmd_vel();
   rclc_executor_spin_some(&executor, RCL_MS_TO_NS(10));
+  arm_update();
 }

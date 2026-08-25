@@ -29,4 +29,24 @@
 #define IMU_SCL   22
 #define IMU_ADDR  0x69
 
+// SpiRob Arm
+#define BASE_SERVO_PIN      15      // Servo signal pin
+#define BASE_ANGLE_REST     0       // degrees
+#define BASE_ANGLE_GRIP     90      // degrees
+
+// Stepper motors (28BYJ-48 with ULN2003)
+// Left cable stepper
+#define STEPPER_LEFT_PIN1   16
+#define STEPPER_LEFT_PIN2   17
+#define STEPPER_LEFT_PIN3   18
+#define STEPPER_LEFT_PIN4   19
+#define STEPPER_LEFT_STEPS  2048    // steps per revolution for 28BYJ-48
+
+// Right cable stepper
+#define STEPPER_RIGHT_PIN1  22
+#define STEPPER_RIGHT_PIN2  23
+#define STEPPER_RIGHT_PIN3  5
+#define STEPPER_RIGHT_PIN4  4
+#define STEPPER_RIGHT_STEPS 2048
+
 #endif
