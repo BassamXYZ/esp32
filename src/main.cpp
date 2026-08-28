@@ -7,13 +7,14 @@
 #include <sensor_msgs/msg/imu.h>
 #include <geometry_msgs/msg/twist.h>
 #include <std_srvs/srv/set_bool.h>
+#include <sensor_msgs/msg/joint_state.h>
 
 #include "config.h"
 #include "motor_driver.h"
 #include "imu_driver.h"
 #include "arm_controller.h"
 
-// Define global variables declared in headers
+// Global variables declared in headers
 float target_linear_x = 0.0f;
 float target_angular_z = 0.0f;
 unsigned long last_cmd_time = 0;
@@ -27,11 +28,25 @@ rclc_support_t support;
 rcl_allocator_t allocator;
 rcl_node_t node;
 rcl_timer_t imu_timer;
+rcl_timer_t joint_timer;
 sensor_msgs__msg__Imu imu_msg;
 geometry_msgs__msg__Twist cmd_vel_msg;
 rcl_service_t grip_service;
 std_srvs__srv__SetBool_Request req;
 std_srvs__srv__SetBool_Response resp;
+
+// Joint state publisher and message
+rcl_publisher_t joint_state_publisher;
+sensor_msgs__msg__JointState joint_state_msg;
+
+// Static storage for joint state data
+rosidl_runtime_c__String joint_names[2];
+float joint_positions[2];
+float joint_velocities[2];
+
+// Integration variables
+float left_wheel_angle = 0.0f;
+float right_wheel_angle = 0.0f;
 
 // ------------------------------------------------------------------
 void cmd_vel_callback(const void *msgin) {
@@ -58,7 +73,6 @@ void imu_timer_callback(rcl_timer_t *timer, int64_t last_call_time) {
   imu_msg.linear_acceleration.y = mpu.getAccY() * 9.80665f;
   imu_msg.linear_acceleration.z = mpu.getAccZ() * 9.80665f;
 
-  // Set covariance to unknown (-1)
   for (int i = 0; i < 9; i++) {
     imu_msg.orientation_covariance[i] = 0.0;
     imu_msg.angular_velocity_covariance[i] = 0.0;
@@ -69,6 +83,51 @@ void imu_timer_callback(rcl_timer_t *timer, int64_t last_call_time) {
   imu_msg.linear_acceleration_covariance[0] = -1.0;
 
   rcl_publish(&imu_publisher, &imu_msg, NULL);
+}
+
+// ------------------------------------------------------------------
+// Joint state timer callback
+void joint_timer_callback(rcl_timer_t *timer, int64_t last_call_time) {
+  (void) last_call_time;
+
+  static unsigned long last_time = millis();
+  unsigned long now = millis();
+  float dt = (now - last_time) / 1000.0f;
+  last_time = now;
+
+  // Compute wheel speed fractions from current cmd_vel
+  float left_speed = target_linear_x - target_angular_z * WHEEL_SEPARATION_M / 2.0f;
+  float right_speed = target_linear_x + target_angular_z * WHEEL_SEPARATION_M / 2.0f;
+  left_speed = constrain(left_speed / MAX_VEL_M, -1.0f, 1.0f);
+  right_speed = constrain(right_speed / MAX_VEL_M, -1.0f, 1.0f);
+
+  // Convert to angular velocity (rad/s)
+  float left_angular_vel = left_speed * MAX_VEL_M / WHEEL_RADIUS_M;
+  float right_angular_vel = right_speed * MAX_VEL_M / WHEEL_RADIUS_M;
+
+  // Integrate to get wheel angles
+  left_wheel_angle += left_angular_vel * dt;
+  right_wheel_angle += right_angular_vel * dt;
+
+  // Fill joint state message
+  joint_state_msg.header.stamp.sec = now / 1000;
+  joint_state_msg.header.stamp.nanosec = (now % 1000) * 1000000;
+
+  joint_positions[0] = left_wheel_angle;
+  joint_positions[1] = right_wheel_angle;
+  joint_velocities[0] = left_angular_vel;
+  joint_velocities[1] = right_angular_vel;
+
+  // The name strings are initialized once in setup()
+  joint_state_msg.position.data = joint_positions;
+  joint_state_msg.position.size = 2;
+  joint_state_msg.position.capacity = 2;
+
+  joint_state_msg.velocity.data = joint_velocities;
+  joint_state_msg.velocity.size = 2;
+  joint_state_msg.velocity.capacity = 2;
+
+  rcl_publish(&joint_state_publisher, &joint_state_msg, NULL);
 }
 
 // ------------------------------------------------------------------
@@ -117,22 +176,52 @@ void setup() {
   rclc_support_init(&support, 0, NULL, &allocator);
   rclc_node_init_default(&node, "esp32_differential_robot", "", &support);
 
+  // IMU publisher
   rclc_publisher_init_default(
     &imu_publisher,
     &node,
     ROSIDL_GET_MSG_TYPE_SUPPORT(sensor_msgs, msg, Imu),
     "imu/data_raw");
 
+  // Cmd_vel subscriber
   rclc_subscription_init_default(
     &cmd_vel_sub,
     &node,
     ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Twist),
     "cmd_vel");
 
-  rclc_executor_init(&executor, &support.context, 3, &allocator);
+  // Joint state publisher
+  rclc_publisher_init_default(
+    &joint_state_publisher,
+    &node,
+    ROSIDL_GET_MSG_TYPE_SUPPORT(sensor_msgs, msg, JointState),
+    "joint_states");
+
+  // Setup joint state message static fields
+  const char* names[2] = {"left_wheel_joint", "right_wheel_joint"};
+  for (int i = 0; i < 2; i++) {
+    joint_names[i].data = (char*)malloc(strlen(names[i]) + 1);
+    strcpy(joint_names[i].data, names[i]);
+    joint_names[i].size = strlen(names[i]);
+    joint_names[i].capacity = joint_names[i].size + 1;
+  }
+  joint_state_msg.name.data = joint_names;
+  joint_state_msg.name.size = 2;
+  joint_state_msg.name.capacity = 2;
+
+  // Arm service
+  rclc_service_init_default(
+      &grip_service,
+      &node,
+      ROSIDL_GET_SRV_TYPE_SUPPORT(std_srvs, srv, SetBool),
+      "/spirob/grip");
+
+  // Executor – increased handles to 4 (subscription, imu_timer, service, joint_timer)
+  rclc_executor_init(&executor, &support.context, 4, &allocator);
   rclc_executor_add_subscription(
     &executor, &cmd_vel_sub, &cmd_vel_msg, &cmd_vel_callback, ON_NEW_DATA);
 
+  // IMU timer
   rclc_timer_init_default(
     &imu_timer,
     &support,
@@ -140,22 +229,27 @@ void setup() {
     imu_timer_callback);
   rclc_executor_add_timer(&executor, &imu_timer);
 
-  imu_msg.header.frame_id.data = (char*)"imu_link";
-  imu_msg.header.frame_id.size = strlen("imu_link");
-  imu_msg.header.frame_id.capacity = 20;
+  // Joint state timer (50 ms)
+  rclc_timer_init_default(
+    &joint_timer,
+    &support,
+    RCL_MS_TO_NS(50),
+    joint_timer_callback);
+  rclc_executor_add_timer(&executor, &joint_timer);
 
-  arm_init();
-  rclc_service_init_default(
-      &grip_service,
-      &node,
-      ROSIDL_GET_SRV_TYPE_SUPPORT(std_srvs, srv, SetBool),
-      "/spirob/grip");
   rclc_executor_add_service(
       &executor,
       &grip_service,
       &req,
       &resp,
       grip_service_callback);
+
+  imu_msg.header.frame_id.data = (char*)"imu_link";
+  imu_msg.header.frame_id.size = strlen("imu_link");
+  imu_msg.header.frame_id.capacity = 20;
+
+  arm_init();
+
   Serial.println("micro-ROS node ready.");
 }
 
