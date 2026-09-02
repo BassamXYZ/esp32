@@ -41,8 +41,8 @@ sensor_msgs__msg__JointState joint_state_msg;
 
 // Static storage for joint state data
 rosidl_runtime_c__String joint_names[2];
-float joint_positions[2];
-float joint_velocities[2];
+double joint_positions[2];
+double joint_velocities[2];
 
 // Integration variables
 float left_wheel_angle = 0.0f;
@@ -63,7 +63,12 @@ void imu_timer_callback(rcl_timer_t *timer, int64_t last_call_time) {
   float roll  = mpu.getAngleX() * DEG_TO_RAD;
   float pitch = mpu.getAngleY() * DEG_TO_RAD;
   float yaw   = mpu.getAngleZ() * DEG_TO_RAD;
-  euler_to_quat(roll, pitch, yaw, imu_msg.orientation.w_array);
+  float q[4];
+  euler_to_quat(roll, pitch, yaw, q);
+  imu_msg.orientation.w = q[0];
+  imu_msg.orientation.x = q[1];
+  imu_msg.orientation.y = q[2];
+  imu_msg.orientation.z = q[3];
 
   imu_msg.angular_velocity.x = mpu.getGyroX() * DEG_TO_RAD;
   imu_msg.angular_velocity.y = mpu.getGyroY() * DEG_TO_RAD;
@@ -168,7 +173,7 @@ void setup() {
   Serial.println("MPU6050 ready.");
 
   // micro-ROS
-  IPAddress agent_ip(192, 168, 1, AGENT_IP);
+  IPAddress agent_ip(192, 168, 43, AGENT_IP);
   set_microros_wifi_transports(WIFI_SSID, WIFI_PASSWORD, agent_ip, AGENT_PORT);
   delay(2000);
 

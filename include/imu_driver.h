@@ -15,6 +15,7 @@ inline bool init_imu() {
   Wire.begin(IMU_SDA, IMU_SCL);
   byte status = mpu.begin();
   if (status != 0) return false;
+  delay(2000);
   mpu.calcOffsets(true, true);
   return true;
 }

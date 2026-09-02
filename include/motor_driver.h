@@ -31,6 +31,7 @@ inline void apply_cmd_vel() {
     target_linear_x = 0.0f;
     target_angular_z = 0.0f;
   }
+  
   float left_speed = target_linear_x - target_angular_z * WHEEL_SEPARATION_M / 2.0f;
   float right_speed = target_linear_x + target_angular_z * WHEEL_SEPARATION_M / 2.0f;
   left_speed = constrain(left_speed / MAX_VEL_M, -1.0f, 1.0f);
