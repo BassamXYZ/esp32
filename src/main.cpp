@@ -58,35 +58,17 @@ void cmd_vel_callback(const void *msgin) {
 
 void imu_timer_callback(rcl_timer_t *timer, int64_t last_call_time) {
   (void) last_call_time;
-  update_imu();
 
-  float roll  = mpu.getAngleX() * DEG_TO_RAD;
-  float pitch = mpu.getAngleY() * DEG_TO_RAD;
-  float yaw   = mpu.getAngleZ() * DEG_TO_RAD;
-  float q[4];
-  euler_to_quat(roll, pitch, yaw, q);
-  imu_msg.orientation.w = q[0];
-  imu_msg.orientation.x = q[1];
-  imu_msg.orientation.y = q[2];
-  imu_msg.orientation.z = q[3];
+  // Fill timestamp
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  imu_msg.header.stamp.sec = ts.tv_sec;
+  imu_msg.header.stamp.nanosec = ts.tv_nsec;
 
-  imu_msg.angular_velocity.x = mpu.getGyroX() * DEG_TO_RAD;
-  imu_msg.angular_velocity.y = mpu.getGyroY() * DEG_TO_RAD;
-  imu_msg.angular_velocity.z = mpu.getGyroZ() * DEG_TO_RAD;
+  // Read sensor and populate normalized ROS 2 fields
+  fill_imu_message(imu_msg);
 
-  imu_msg.linear_acceleration.x = mpu.getAccX() * 9.80665f;
-  imu_msg.linear_acceleration.y = mpu.getAccY() * 9.80665f;
-  imu_msg.linear_acceleration.z = mpu.getAccZ() * 9.80665f;
-
-  for (int i = 0; i < 9; i++) {
-    imu_msg.orientation_covariance[i] = 0.0;
-    imu_msg.angular_velocity_covariance[i] = 0.0;
-    imu_msg.linear_acceleration_covariance[i] = 0.0;
-  }
-  imu_msg.orientation_covariance[0] = -1.0;
-  imu_msg.angular_velocity_covariance[0] = -1.0;
-  imu_msg.linear_acceleration_covariance[0] = -1.0;
-
+  // Publish to /imu/data_raw
   rcl_publish(&imu_publisher, &imu_msg, NULL);
 }
 
@@ -210,6 +192,7 @@ void setup() {
     joint_names[i].size = strlen(names[i]);
     joint_names[i].capacity = joint_names[i].size + 1;
   }
+  
   joint_state_msg.name.data = joint_names;
   joint_state_msg.name.size = 2;
   joint_state_msg.name.capacity = 2;
@@ -249,9 +232,10 @@ void setup() {
       &resp,
       grip_service_callback);
 
-  imu_msg.header.frame_id.data = (char*)"imu_link";
-  imu_msg.header.frame_id.size = strlen("imu_link");
-  imu_msg.header.frame_id.capacity = 20;
+  static char frame_def[] = "imu_link";
+  imu_msg.header.frame_id.data = frame_def;
+  imu_msg.header.frame_id.size = strlen(frame_def);
+  imu_msg.header.frame_id.capacity = strlen(frame_def) + 1;
 
   arm_init();
 

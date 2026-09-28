@@ -17,9 +17,13 @@
 
 // Motor & kinematic limits
 #define PWM_MAX             255
-#define MAX_VEL_M           0.7f     // m/s max linear speed
+#define MAX_VEL_M           0.6f     // m/s max linear speed
 #define WHEEL_RADIUS_M      0.033f
 #define WHEEL_SEPARATION_M  0.150f
+
+// معاملات تصحيح سرعة المحركات (تتراوح بين 0 و 1)
+#define MOTOR_LEFT_CORRECTION  0.85f   // مثلاً: المحرك الأيسر أسرع، نخفضه
+#define MOTOR_RIGHT_CORRECTION 1.0f    // المحرك الأيمن مرجع
 
 #define MAX_VEL_RAD_S   10.0f
 #define MIN_DUTY_DEADBAND  50
@@ -36,8 +40,8 @@
 
 // Stepper motors (28BYJ-48 with ULN2003)
 // Left cable stepper
-#define STEPPER_LEFT_PIN1   1
-#define STEPPER_LEFT_PIN2   3
+#define STEPPER_LEFT_PIN1   12
+#define STEPPER_LEFT_PIN2   13
 #define STEPPER_LEFT_PIN3   19
 #define STEPPER_LEFT_PIN4   18
 #define STEPPER_LEFT_STEPS  2048    // steps per revolution for 28BYJ-48
